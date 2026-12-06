@@ -1,0 +1,321 @@
+project:
+  name: Gopher
+  version: 1.0.0
+  workspace_root: ./data/workspace/rq5
+  log_level: INFO
+  max_workers: 8
+joern:
+  installation_path: /opt/joern/joern-cli
+  cli_command: joern
+  parse_command: joern-parse
+  export_command: joern-export
+  java_opts: -Xmx32g -Xms4g
+  timeouts:
+    cpg_generation: 300
+    script_execution: 300
+  scripts:
+    data_dep_slice: Gopher/analysis/scala/data_dependency.sc
+    control_dep_slice: Gopher/analysis/scala/control_dependency.sc
+    ast_extraction: Gopher/analysis/scala/ast_structure.sc
+  version: 4.0.263
+llm:
+  retry:
+    max_attempts: 5
+    backoff_factor: 2.0
+    timeout: 60
+  api_providers:
+    google:
+      model_name: gemini-2.0-flash
+      api_key_env: GEMINI_API_KEY
+      base_url: https://generativelanguage.googleapis.com/v1beta/models
+      temperature: 1.0
+    openai:
+      model_name: gpt-3.5-turbo
+      api_key_env: OPENAI_API_KEY
+      base_url: https://api.openai.com/v1
+      temperature: 1.0
+  local_providers:
+    ollama:
+      base_url: http://localhost:11434
+      models:
+        qwen_32b: qwen2.5-coder:32b
+      options: {}
+strategy:
+  max_iterations: 3
+  sample_size: 10
+datasets:
+  defects4j:
+    root_path: /data/datasets/defects4j
+    framework_cmd: defects4j
+    checkout_cmd: defects4j checkout -p {project} -v {id}b -w {work_dir}
+    test_cmd: defects4j test -w {work_dir}
+    compile_cmd: defects4j compile -w {work_dir}
+  quixbugs:
+    root_path: /data/datasets/quixbugs
+    languages:
+      - java
+      - python
+experiment:
+  id: RQ5
+  environment:
+    os: Ubuntu 22.04.5 LTS
+    python: '3.9'
+    cpu: Intel Xeon Gold 6348
+    cpu_cores: 14
+    memory_gb: 100
+    gpu: NVIDIA Tesla A800
+    gpu_memory_gb: 80
+  model_labels:
+    google: Gemini-2.0-flash
+    openai: GPT-3.5
+    qwen_32b: Qwen-2.5-Coder-32B
+  manifest_format:
+    fault_location_line_number_base: 0
+    fault_location_scope: source_file
+  dataset_subsets:
+    defects4j_v1_2:
+      dataset: defects4j
+      version: '1.2'
+      language: java
+      selection: single_method
+      bug_count: 255
+      project_bug_counts:
+        Chart: 16
+        Time: 16
+        Mockito: 16
+        Lang: 42
+        Math: 72
+        Closure: 93
+      bug_ids:
+        path: result/RQ5/context_qal_eval.json
+        record_key: bug_id
+      failing_tests:
+        path: Gopher/test_artifact/Defects4J_fail_test/Defects4J1.2_fail_test.json
+        covered_bug_count: 253
+      manifest: null
+    quixbugs_java:
+      dataset: quixbugs
+      language: java
+      selection: original_pairs
+      bug_count: 40
+      version: null
+      manifest: null
+    quixbugs_python:
+      dataset: quixbugs
+      language: python
+      selection: original_pairs
+      bug_count: 40
+      version: null
+      manifest: null
+  contexts:
+    M:
+      - buggy_method
+    F:
+      - buggy_method
+      - fds
+    P:
+      - buggy_method
+      - pcsc
+    D:
+      - buggy_method
+      - fds
+      - pcsc
+    C:
+      - full_buggy_class
+  default_workflow:
+    fault_localization:
+      mode: perfect
+      input: ground_truth_fault_location
+    output:
+      granularity: statement_level
+      line_number_base: 0
+      location_scope: original_method
+    candidate_budget:
+      max_rounds: 3
+      max_candidates_per_round: 10
+      max_candidates_per_bug: 30
+    feedback:
+      timing: between_rounds
+      sources:
+        - compilation_error
+        - failing_test_information
+      when_no_tests:
+        use_commit_message_if_available: true
+        otherwise: empty
+    validation:
+      when: after_each_candidate
+      checks:
+        - compile
+        - benchmark_tests
+      plausible: passes_all_benchmark_tests
+      correct: manual_semantic_equivalence_to_developer_patch
+      rerank: false
+    stop_on:
+      - first_plausible_patch
+      - candidate_budget_exhausted
+      - round_limit
+  quixbugs_context_fallback: buggy_method_when_class_context_is_unavailable
+  studies:
+    component_ablation:
+      datasets:
+        - defects4j_v1_2
+        - quixbugs_java
+        - quixbugs_python
+      baseline:
+        model: google
+        prompt_examples: 1
+        temperature: 1.0
+        context_by_round:
+          - M
+          - F
+          - D
+      variants:
+        full:
+          context_by_round:
+            - M
+            - F
+            - D
+        without_fds:
+          context_by_round:
+            - M
+            - M
+            - P
+        without_pcsc:
+          context_by_round:
+            - M
+            - F
+            - F
+        without_context:
+          context_by_round:
+            - M
+            - M
+            - M
+        without_message:
+          context_by_round:
+            - M
+            - F
+            - D
+          feedback:
+            timing: between_rounds
+            sources: []
+            when_no_tests:
+              use_commit_message_if_available: false
+              otherwise: empty
+      metrics_by_dataset:
+        defects4j_v1_2:
+          - plausible_bug_count
+          - correct_bug_count
+        quixbugs_java:
+          - correct_bug_count
+        quixbugs_python:
+          - correct_bug_count
+    parameter_sensitivity:
+      datasets:
+        - defects4j_v1_2
+        - quixbugs_java
+        - quixbugs_python
+      baseline:
+        model: google
+        prompt_examples: 1
+        temperature: 1.0
+        context_by_round:
+          - M
+          - F
+          - D
+      design: one_factor_at_a_time
+      levels:
+        prompt_examples:
+          - 0
+          - 1
+        temperature:
+          - 0.0
+          - 1.0
+        max_candidates_per_bug:
+          - 3
+          - 9
+          - 15
+          - 30
+      allocation_per_round_for_reduced_budgets: null
+      metrics_by_dataset:
+        defects4j_v1_2:
+          - plausible_bug_count
+          - correct_bug_count
+        quixbugs_java:
+          - correct_bug_count
+        quixbugs_python:
+          - correct_bug_count
+    iteration_rounds:
+      datasets:
+        - defects4j_v1_2
+      models:
+        - google
+        - openai
+      prompt_examples: 1
+      temperature: 1.0
+      context_by_round:
+        - M
+        - F
+        - D
+      observed_rounds:
+        - 1
+        - 2
+        - 3
+      aggregation: cumulative_unique_bugs_by_round
+      metrics:
+        - plausible_repair_rate
+        - correct_repair_rate
+      rate_denominator: evaluated_bug_count
+    fixed_vs_progressive_context:
+      datasets:
+        - defects4j_v1_2
+      model: qwen_32b
+      prompt_examples: 0
+      generation_parameters: provider_defaults
+      candidate_budget:
+        max_rounds: 3
+        max_candidates_per_round: 10
+        max_candidates_per_bug: 30
+      controlled:
+        - bug_ids
+        - model
+        - generation_parameters
+        - candidate_budget
+        - test_feedback
+        - validation
+        - stopping_rules
+      test_feedback:
+        timing: between_rounds
+        sources:
+          - compilation_error
+          - failing_test_information
+      strategies:
+        fixed_method:
+          context_by_round:
+            - M
+            - M
+            - M
+        fixed_class:
+          context_by_round:
+            - C
+            - C
+            - C
+        fixed_dual:
+          context_by_round:
+            - D
+            - D
+            - D
+        progressive_simple:
+          context_by_round:
+            - M
+            - C
+            - C
+        progressive_gopher:
+          context_by_round:
+            - M
+            - F
+            - D
+      metrics:
+        - plausible_bug_count
+        - correct_bug_count
+      aggregation: cumulative_unique_bugs_by_round
+  legacy_patch_archive_root: result/RQ4

@@ -1,0 +1,238 @@
+project:
+  name: Gopher
+  version: 1.0.0
+  workspace_root: ./data/workspace/rq1
+  log_level: INFO
+  max_workers: 8
+joern:
+  installation_path: /opt/joern/joern-cli
+  cli_command: joern
+  parse_command: joern-parse
+  export_command: joern-export
+  java_opts: -Xmx32g -Xms4g
+  timeouts:
+    cpg_generation: 300
+    script_execution: 300
+  scripts:
+    data_dep_slice: Gopher/analysis/scala/data_dependency.sc
+    control_dep_slice: Gopher/analysis/scala/control_dependency.sc
+    ast_extraction: Gopher/analysis/scala/ast_structure.sc
+  version: 4.0.263
+llm:
+  retry:
+    max_attempts: 5
+    backoff_factor: 2.0
+    timeout: 60
+  api_providers:
+    google:
+      model_name: gemini-2.0-flash
+      api_key_env: GEMINI_API_KEY
+      base_url: https://generativelanguage.googleapis.com/v1beta/models
+      temperature: 1.0
+    openai:
+      model_name: gpt-3.5-turbo
+      api_key_env: OPENAI_API_KEY
+      base_url: https://api.openai.com/v1
+      temperature: 1.0
+  local_providers: {}
+strategy:
+  max_iterations: 3
+  sample_size: 10
+datasets:
+  defects4j:
+    root_path: /data/datasets/defects4j
+    framework_cmd: defects4j
+    checkout_cmd: defects4j checkout -p {project} -v {id}b -w {work_dir}
+    test_cmd: defects4j test -w {work_dir}
+    compile_cmd: defects4j compile -w {work_dir}
+experiment:
+  id: RQ1
+  environment:
+    os: Ubuntu 22.04.5 LTS
+    python: '3.9'
+    cpu: Intel Xeon Gold 6348
+    cpu_cores: 14
+    memory_gb: 100
+    gpu: NVIDIA Tesla A800
+    gpu_memory_gb: 80
+  model_labels:
+    google: Gemini-2.0-flash
+    openai: GPT-3.5
+  manifest_format:
+    fault_location_line_number_base: 0
+    fault_location_scope: source_file
+  dataset_subsets:
+    defects4j_v1_2:
+      dataset: defects4j
+      version: '1.2'
+      language: java
+      selection: single_method
+      bug_count: 255
+      project_bug_counts:
+        Chart: 16
+        Time: 16
+        Mockito: 16
+        Lang: 42
+        Math: 72
+        Closure: 93
+      bug_ids:
+        path: result/RQ5/context_qal_eval.json
+        record_key: bug_id
+      failing_tests:
+        path: Gopher/test_artifact/Defects4J_fail_test/Defects4J1.2_fail_test.json
+        covered_bug_count: 253
+      manifest: null
+    defects4j_v2_0:
+      dataset: defects4j
+      version: '2.0'
+      language: java
+      selection: single_method
+      bug_count: 228
+      project_bug_counts:
+        Cli: 23
+        Closure: 12
+        Codec: 11
+        Compress: 33
+        Csv: 11
+        Collections: 1
+        Gson: 9
+        JacksonCore: 13
+        JacksonDatabind: 51
+        JacksonXml: 4
+        Jsoup: 53
+        JxPath: 7
+      bug_ids:
+        path: Gopher/test_artifact/Defects4J_fail_test/Defects4J2.0_fail_test.json
+        key_prefix_before: _
+      failing_tests:
+        path: Gopher/test_artifact/Defects4J_fail_test/Defects4J2.0_fail_test.json
+        covered_bug_count: 228
+      manifest: null
+  prompt:
+    examples: 1
+    input:
+      - buggy_method
+      - fault_location
+    output:
+      granularity: statement_level
+      line_number_base: 0
+      location_scope: original_method
+  candidate_budget:
+    max_rounds: 3
+    max_candidates_per_round: 10
+    max_candidates_per_bug: 30
+  validation:
+    when: after_each_candidate
+    checks:
+      - compile
+      - benchmark_tests
+    plausible: passes_all_benchmark_tests
+    correct: manual_semantic_equivalence_to_developer_patch
+    rerank: false
+  feedback:
+    timing: between_rounds
+    sources:
+      - compilation_error
+      - failing_test_information
+  stop_on:
+    - first_plausible_patch
+    - candidate_budget_exhausted
+    - round_limit
+  contexts:
+    M:
+      - buggy_method
+    F:
+      - buggy_method
+      - fds
+    D:
+      - buggy_method
+      - fds
+      - pcsc
+  variants:
+    gopher_gemini:
+      label: Gopher
+      model: google
+      context_by_round:
+        - M
+        - F
+        - D
+      time_limit_seconds_per_bug: 3600
+    gopher_gpt:
+      label: Gopher*
+      model: openai
+      context_by_round:
+        - M
+        - F
+        - D
+      time_limit_seconds_per_bug: 3600
+    llm_x3_gemini:
+      label: LLM×3
+      model: google
+      context_by_round:
+        - M
+        - M
+        - M
+    llm_x3_gpt:
+      label: LLM*×3
+      model: openai
+      context_by_round:
+        - M
+        - M
+        - M
+  comparisons:
+    perfect_localization:
+      datasets:
+        - defects4j_v1_2
+        - defects4j_v2_0
+      fault_localization:
+        mode: perfect
+        input: ground_truth_fault_location
+      variants:
+        - gopher_gemini
+        - gopher_gpt
+        - llm_x3_gemini
+        - llm_x3_gpt
+      metrics:
+        - correct_bug_count
+      aggregate_by:
+        - project
+        - dataset_version
+        - overall
+      baseline_results: result/RQ1/baselines_patch/baselines_repair_id.json
+      baseline_bug_matching: bug_id
+      baseline_correctness: retain_original_judgment
+      baselines:
+        GiantRepair: rerun
+        Tare: rerun
+        AlphaRepair: reported_bug_level_results
+        ChatRepair: reported_bug_level_results
+        CodeCorrect: reported_bug_level_results
+        FitRepair: reported_bug_level_results
+        Repilot: reported_bug_level_results
+        GAMMA: reported_bug_level_results
+      correct_patch_archives:
+        gopher_gemini: result/RQ1/Gemini-2.0-flash/Gopher.csv
+        gopher_gpt: result/RQ1/GPT-3.5/Gopher.csv
+        llm_x3_gemini: result/RQ1/Gemini-2.0-flash/backbone.csv
+        llm_x3_gpt: result/RQ1/GPT-3.5/backbone.csv
+    imperfect_localization:
+      datasets:
+        - defects4j_v1_2
+      fault_localization:
+        mode: imperfect
+        algorithm: ochiai
+        granularity: statement
+        implementation: Gopher/execution/FL.py
+        coverage_manifest: null
+        rank_cutoff: null
+      variants:
+        - gopher_gemini
+        - gopher_gpt
+      baselines:
+        - GiantRepair
+        - Tare
+        - AlphaRepair
+        - TBar
+      metrics:
+        - correct_bug_count
+        - plausible_bug_count

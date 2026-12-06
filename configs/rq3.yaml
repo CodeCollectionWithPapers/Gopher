@@ -1,0 +1,165 @@
+project:
+  name: Gopher
+  version: 1.0.0
+  workspace_root: ./data/workspace/rq3
+  log_level: INFO
+  max_workers: 8
+joern:
+  installation_path: /opt/joern/joern-cli
+  cli_command: joern
+  parse_command: joern-parse
+  export_command: joern-export
+  java_opts: -Xmx32g -Xms4g
+  timeouts:
+    cpg_generation: 300
+    script_execution: 300
+  scripts:
+    data_dep_slice: Gopher/analysis/scala/data_dependency.sc
+    control_dep_slice: Gopher/analysis/scala/control_dependency.sc
+    ast_extraction: Gopher/analysis/scala/ast_structure.sc
+  version: 4.0.263
+llm:
+  retry:
+    max_attempts: 5
+    backoff_factor: 2.0
+    timeout: 60
+  api_providers:
+    openai:
+      model_name: gpt-3.5-turbo
+      api_key_env: OPENAI_API_KEY
+      base_url: https://api.openai.com/v1
+      temperature: 1.0
+  local_providers: {}
+strategy:
+  max_iterations: 3
+  sample_size: 10
+datasets:
+  defects4j:
+    root_path: /data/datasets/defects4j
+    framework_cmd: defects4j
+    checkout_cmd: defects4j checkout -p {project} -v {id}b -w {work_dir}
+    test_cmd: defects4j test -w {work_dir}
+    compile_cmd: defects4j compile -w {work_dir}
+experiment:
+  id: RQ3
+  environment:
+    os: Ubuntu 22.04.5 LTS
+    python: '3.9'
+    cpu: Intel Xeon Gold 6348
+    cpu_cores: 14
+    memory_gb: 100
+    gpu: NVIDIA Tesla A800
+    gpu_memory_gb: 80
+  model_labels:
+    openai: GPT-3.5
+  manifest_format:
+    fault_location_line_number_base: 0
+    fault_location_scope: source_file
+  dataset_subsets:
+    defects4j_v1_2:
+      dataset: defects4j
+      version: '1.2'
+      language: java
+      selection: single_method
+      bug_count: 255
+      project_bug_counts:
+        Chart: 16
+        Time: 16
+        Mockito: 16
+        Lang: 42
+        Math: 72
+        Closure: 93
+      bug_ids:
+        path: result/RQ5/context_qal_eval.json
+        record_key: bug_id
+      failing_tests:
+        path: Gopher/test_artifact/Defects4J_fail_test/Defects4J1.2_fail_test.json
+        covered_bug_count: 253
+      manifest: null
+  datasets:
+    - defects4j_v1_2
+  model: openai
+  context_strategies:
+    class_level:
+      - full_buggy_class
+    method_level:
+      - buggy_method
+    method_cs:
+      - buggy_method
+      - cs
+    katana_cs:
+      - katana_backward_slice
+      - cs
+    katana:
+      - katana_backward_slice
+    gopher:
+      - buggy_method
+      - fds
+      - pcsc
+  class_skeleton:
+    id: cs
+    retain:
+      - all_imports
+      - class_declaration
+      - all_field_declarations
+      - method_signatures
+      - available_documentation
+    retain_method_bodies: false
+    dependency_based_member_filtering: false
+  katana_backward_slice:
+    direction: backward
+    seed: known_buggy_statement
+  comparisons:
+    repair:
+      fault_location_input: known_buggy_statement
+      prompt_examples: 0
+      output:
+        granularity: statement_level
+        line_number_base: 0
+        location_scope: original_method
+      max_candidates_per_bug: 30
+      allocation_per_round: null
+      validation:
+        when: after_each_candidate
+        checks:
+          - compile
+          - benchmark_tests
+        plausible: passes_all_benchmark_tests
+        correct: manual_semantic_equivalence_to_developer_patch
+        rerank: false
+      metrics:
+        repair_recall: correct_bug_count / evaluated_bug_count
+      aggregate_by:
+        - project
+        - overall
+    context_quality:
+      model_generation: false
+      tokenizer:
+        primary: cl100k_base
+        fallback: gpt2
+      repair_ingredients:
+        reference: developer_patch
+        entities:
+          - identifier
+          - method_call
+          - type
+        only_new_entities: true
+      metrics:
+        avg_token: mean(context_tokens)
+        ccr_class: 1 - context_tokens / full_buggy_class_tokens
+        ir: covered_new_repair_ingredients / new_repair_ingredients
+      exclude_if:
+        - no_new_repair_ingredients
+        - empty_class_context
+      aggregate_by:
+        - project
+        - overall
+      existing_context_archive:
+        records: result/RQ5/context_qal_eval.json
+        script: result/RQ5/context_evaluation.py
+        strategies:
+          - class_level
+          - method_level
+          - katana
+          - gopher
+      cs_context_archive: null

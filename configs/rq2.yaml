@@ -1,0 +1,195 @@
+project:
+  name: Gopher
+  version: 1.0.0
+  workspace_root: ./data/workspace/rq2
+  log_level: INFO
+  max_workers: 8
+joern:
+  installation_path: /opt/joern/joern-cli
+  cli_command: joern
+  parse_command: joern-parse
+  export_command: joern-export
+  java_opts: -Xmx32g -Xms4g
+  timeouts:
+    cpg_generation: 300
+    script_execution: 300
+  scripts:
+    data_dep_slice: Gopher/analysis/scala/data_dependency.sc
+    control_dep_slice: Gopher/analysis/scala/control_dependency.sc
+    ast_extraction: Gopher/analysis/scala/ast_structure.sc
+  version: 4.0.263
+llm:
+  retry:
+    max_attempts: 5
+    backoff_factor: 2.0
+    timeout: 60
+  api_providers:
+    google:
+      model_name: gemini-2.0-flash
+      api_key_env: GEMINI_API_KEY
+      base_url: https://generativelanguage.googleapis.com/v1beta/models
+    openai:
+      model_name: gpt-3.5-turbo
+      api_key_env: OPENAI_API_KEY
+      base_url: https://api.openai.com/v1
+    deepseek:
+      model_name: deepseek-chat
+      api_key_env: DEEPSEEK_API_KEY
+      base_url: https://api.deepseek.com
+  local_providers:
+    ollama:
+      base_url: http://localhost:11434
+      models:
+        qwen_7b: qwen2.5-coder:7b
+        qwen_32b: qwen2.5-coder:32b
+        llama_8b: llama3:8b
+      options: {}
+strategy:
+  max_iterations: 1
+datasets:
+  defects4j:
+    root_path: /data/datasets/defects4j
+    framework_cmd: defects4j
+    checkout_cmd: defects4j checkout -p {project} -v {id}b -w {work_dir}
+    test_cmd: defects4j test -w {work_dir}
+    compile_cmd: defects4j compile -w {work_dir}
+experiment:
+  id: RQ2
+  environment:
+    os: Ubuntu 22.04.5 LTS
+    python: '3.9'
+    cpu: Intel Xeon Gold 6348
+    cpu_cores: 14
+    memory_gb: 100
+    gpu: NVIDIA Tesla A800
+    gpu_memory_gb: 80
+  model_labels:
+    google: Gemini-2.0-flash
+    openai: GPT-3.5
+    deepseek: DeepSeek-V2.5
+    qwen_7b: Qwen-2.5-Coder-7B
+    qwen_32b: Qwen-2.5-Coder-32B
+    llama_8b: Llama-3-8B
+  manifest_format:
+    fault_location_line_number_base: 0
+    fault_location_scope: source_file
+  dataset_subsets:
+    defects4j_v1_2:
+      dataset: defects4j
+      version: '1.2'
+      language: java
+      selection: single_method
+      bug_count: 255
+      project_bug_counts:
+        Chart: 16
+        Time: 16
+        Mockito: 16
+        Lang: 42
+        Math: 72
+        Closure: 93
+      bug_ids:
+        path: result/RQ5/context_qal_eval.json
+        record_key: bug_id
+      failing_tests:
+        path: Gopher/test_artifact/Defects4J_fail_test/Defects4J1.2_fail_test.json
+        covered_bug_count: 253
+      manifest: null
+    defects4j_v2_0:
+      dataset: defects4j
+      version: '2.0'
+      language: java
+      selection: single_method
+      bug_count: 228
+      project_bug_counts:
+        Cli: 23
+        Closure: 12
+        Codec: 11
+        Compress: 33
+        Csv: 11
+        Collections: 1
+        Gson: 9
+        JacksonCore: 13
+        JacksonDatabind: 51
+        JacksonXml: 4
+        Jsoup: 53
+        JxPath: 7
+      bug_ids:
+        path: Gopher/test_artifact/Defects4J_fail_test/Defects4J2.0_fail_test.json
+        key_prefix_before: _
+      failing_tests:
+        path: Gopher/test_artifact/Defects4J_fail_test/Defects4J2.0_fail_test.json
+        covered_bug_count: 228
+      manifest: null
+  comparison:
+    datasets:
+      - defects4j_v1_2
+      - defects4j_v2_0
+    models:
+      - google
+      - openai
+      - deepseek
+      - qwen_7b
+      - qwen_32b
+      - llama_8b
+    fault_localization:
+      mode: perfect
+      input: ground_truth_fault_location
+    pair_by:
+      - model
+      - bug_id
+    prompt:
+      examples: 0
+      input:
+        - buggy_method
+        - buggy_statement
+      output:
+        granularity: statement_level
+        line_number_base: 0
+        location_scope: original_method
+    generation_parameters: provider_defaults
+    max_rounds: 1
+    max_candidates_per_bug: null
+    iterative_test_feedback: false
+    validation:
+      when: after_each_candidate
+      checks:
+        - compile
+        - benchmark_tests
+      plausible: passes_all_benchmark_tests
+      correct: manual_semantic_equivalence_to_developer_patch
+      rerank: false
+    variants:
+      standalone:
+        context:
+          - buggy_method
+      gopher:
+        context:
+          - buggy_method
+          - fds
+          - pcsc
+    metrics:
+      plausible_bug_count: unique_bugs_with_plausible_patch
+      correct_bug_count: unique_bugs_with_correct_patch
+      precision: correct_bug_count / plausible_bug_count
+      recall: correct_bug_count / evaluated_bug_count
+      relative_improvement: (gopher - standalone) / standalone
+      correct_bug_overlap: intersection_of_correct_bug_ids
+    correct_patch_archives:
+      google:
+        standalone: result/RQ2/Gemini-2.0-flash/LLM.csv
+        gopher: result/RQ2/Gemini-2.0-flash/Gopher.csv
+      openai:
+        standalone: result/RQ2/GPT-3.5/LLM.csv
+        gopher: result/RQ2/GPT-3.5/Gopher.csv
+      deepseek:
+        standalone: result/RQ2/DeepSeek-v2.5/LLM.csv
+        gopher: result/RQ2/DeepSeek-v2.5/Gopher.csv
+      qwen_7b:
+        standalone: result/RQ2/Qwen-2.5-Coder-7B/LLM.csv
+        gopher: result/RQ2/Qwen-2.5-Coder-7B/Gopher.csv
+      qwen_32b:
+        standalone: result/RQ2/Qwen-2.5-Coder-32B/LLM.csv
+        gopher: result/RQ2/Qwen-2.5-Coder-32B/Gopher.csv
+      llama_8b:
+        standalone: result/RQ2/Llama-3-8B/LLM.csv
+        gopher: result/RQ2/Llama-3-8B/Gopher.csv
