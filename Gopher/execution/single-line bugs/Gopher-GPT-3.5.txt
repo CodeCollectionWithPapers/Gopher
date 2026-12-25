@@ -1,0 +1,8 @@
+Cli-8, Cli-11, Cli-17, Cli-28, Codec-2, Codec-3, Codec-4, Codec-7, Codec-9
+Codec-10, Codec-17, Collections-26, Compress-1, Compress-19, Compress-23, Csv-1, Csv-4
+Csv-11, Gson-5, Gson-15, JacksonCore-5, JacksonCore-8, JacksonCore-11, JacksonCore-25
+JacksonDatabind-1, JacksonDatabind-16, JacksonDatabind-17, JacksonDatabind-27
+JacksonDatabind-34, JacksonDatabind-46, JacksonDatabind-57, JacksonDatabind-70
+JacksonDatabind-96, JacksonDatabind-97, JacksonDatabind-107, JacksonXml-5, Jsoup-15
+Jsoup-24, Jsoup-26, Jsoup-39, Jsoup-41, Jsoup-45, Jsoup-46, Jsoup-47, Jsoup-51, Jsoup-54
+Jsoup-57, Jsoup-62, Jsoup-93
